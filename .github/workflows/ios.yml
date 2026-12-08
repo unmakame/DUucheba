@@ -1,0 +1,8 @@
+name: iOS Simulator
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -project ios/Trail.xcodeproj -target Trail -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build

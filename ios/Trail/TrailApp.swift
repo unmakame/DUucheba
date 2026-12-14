@@ -136,7 +136,22 @@ private struct Quiz: View {
     @State private var correct=false
     @State private var quote=false
     @State private var options:[String]=[]
-    var answer:String { Course.words(source).max { $0.count<$1.count } ?? "" }
+    static let weights: [String: Double] = {
+        guard let url = Bundle.main.url(forResource: "weights", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let values = try? JSONDecoder().decode([String:Double].self, from: data) else { return [:] }
+        return values
+    }()
+
+    func score(_ word: String) -> Double {
+        let lower = word.lowercased()
+        let keys = ["w:" + lower, "s:" + String(lower.suffix(2)), "l:" + String(min(word.count,12)),
+                    "d:" + (word.allSatisfy { $0.isNumber } ? "1" : "0"),
+                    "u:" + (word.first?.isUppercase == true ? "1" : "0")]
+        return keys.reduce(0) { $0 + (Self.weights[$1] ?? 0) }
+    }
+
+    var answer:String { Course.words(source).max { score($0) < score($1) } ?? "" }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("Восстанови слово").font(.subheadline)
@@ -213,3 +228,4 @@ private struct ImportForm: View {
         }
     }
 }
+

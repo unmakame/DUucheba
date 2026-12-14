@@ -30,6 +30,17 @@ private val ink = Color(0xff163d35)
 private val coral = Color(0xffba442a)
 
 class MainActivity : ComponentActivity() {
+    private val weights by lazy {
+        assets.open("weights.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+    }
+
+    private fun score(word: String): Double {
+        val lower = word.lowercase()
+        val keys = listOf("w:" + lower, "s:" + lower.takeLast(2), "l:" + minOf(word.length,12),
+            "d:" + (if (word.all { it.isDigit() }) 1 else 0), "u:" + (if (word.first().isUpperCase()) 1 else 0))
+        return keys.sumOf { weights.optDouble(it,0.0) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
@@ -141,7 +152,7 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             val lines = course.sections[section]
                             val source = lines[step]
-                            val answer = Course.words(source).maxBy { it.length }
+                            val answer = remember(source) { Course.words(source).maxBy { score(it) } }
                             var choice by rememberSaveable { mutableStateOf("") }
                             var feedback by rememberSaveable { mutableStateOf("") }
                             var correct by rememberSaveable { mutableStateOf(false) }
@@ -194,3 +205,4 @@ private fun Panel(content: @Composable ColumnScope.()->Unit) {
 private fun Action(title:String,enabled:Boolean=true,click:()->Unit) {
     Button(click,Modifier.fillMaxWidth(),enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=coral)) {Text(title)}
 }
+

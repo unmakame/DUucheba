@@ -30,17 +30,6 @@ private val ink = Color(0xff163d35)
 private val coral = Color(0xffba442a)
 
 class MainActivity : ComponentActivity() {
-    private val weights by lazy {
-        assets.open("weights.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
-    }
-
-    private fun score(word: String): Double {
-        val lower = word.lowercase()
-        val keys = listOf("w:" + lower, "s:" + lower.takeLast(2), "l:" + minOf(word.length,12),
-            "d:" + (if (word.all { it.isDigit() }) 1 else 0), "u:" + (if (word.first().isUpperCase()) 1 else 0))
-        return keys.sumOf { weights.optDouble(it,0.0) }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
@@ -152,7 +141,27 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             val lines = course.sections[section]
                             val source = lines[step]
-                            val answer = remember(source) { Course.words(source).maxBy { score(it) } }
+                            val fact = source.trimEnd('.', '!', '?')
+                            val definition = Regex("""^(.+?)\s+[—–]\s+(.+)$""").matchEntire(fact)
+                            val relation = Regex("""^(.+?)\s+(состоит из|зависит от|приводит к|используется для)\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(fact)
+                            val prompt = relation?.let {
+                                val start = when(it.groupValues[2].lowercase()) {
+                                    "состоит из" -> "Из чего состоит"
+                                    "зависит от" -> "От чего зависит"
+                                    "приводит к" -> "К чему приводит"
+                                    else -> "Для чего используется"
+                                }
+                                "$start ${it.groupValues[1]}?"
+                            }
+                                ?: definition?.let { "Что такое ${it.groupValues[1]}?" }
+                                ?: "Какое утверждение подтверждает конспект?"
+                            val answer = definition?.groupValues?.get(2) ?: relation?.groupValues?.get(3) ?: fact
+                            val distractors = definition?.let {
+                                course.sections.flatten().mapNotNull { line ->
+                                    Regex("""^(.+?)\s+[—–]\s+(.+)$""").matchEntire(line.trimEnd('.', '!', '?'))?.groupValues?.get(2)
+                                }.filterNot { it.equals(answer,true) }.distinct().take(2)
+                            }.orEmpty()
+                            val typed = relation != null || (definition != null && (step % 2 == 1 || distractors.isEmpty()))
                             var choice by rememberSaveable { mutableStateOf("") }
                             var feedback by rememberSaveable { mutableStateOf("") }
                             var correct by rememberSaveable { mutableStateOf(false) }
@@ -164,10 +173,10 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(68.dp))
                             Panel {
-                                Text("Восстанови слово",fontSize=16.sp)
-                                Text(source.replaceFirst(answer,"_____"),fontSize=24.sp)
-                                if(step%2==0) {
-                                    val options = remember { (course.terms.filterNot { it.equals(answer,true) }.take(2)+answer).shuffled() }
+                                Text("Ответь по конспекту",fontSize=16.sp)
+                                Text(prompt,fontSize=24.sp)
+                                if(!typed) {
+                                    val options = remember { (distractors.ifEmpty { listOf("В конспекте сказано обратное: утверждение «$answer» неверно.") } + answer).shuffled() }
                                     options.forEach { word ->
                                         FilterChip(selected=choice==word,onClick={choice=word;feedback=""},label={Text(word)},enabled=!correct)
                                     }
@@ -205,4 +214,3 @@ private fun Panel(content: @Composable ColumnScope.()->Unit) {
 private fun Action(title:String,enabled:Boolean=true,click:()->Unit) {
     Button(click,Modifier.fillMaxWidth(),enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=coral)) {Text(title)}
 }
-

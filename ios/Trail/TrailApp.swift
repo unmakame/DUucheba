@@ -73,7 +73,7 @@ struct TrailView: View {
                                     Text("Задание \(step+1) из \(lines.count)")
                                     ProgressView(value:Double(step+1),total:Double(lines.count))
                                 }.panel()
-                                Quiz(source:lines[step],terms:course.sections.flatMap {$0}.flatMap(Course.words),typed:step%2==1) {
+                                Quiz(source:lines[step],facts:course.sections.flatMap {$0},typed:step%2==1) {
                                     courses[active].steps[i] = max(course.steps[i],step+1)
                                     save()
                                     if step+1 == lines.count { lesson=nil } else { step+=1 }
@@ -128,7 +128,7 @@ private extension View {
 
 private struct Quiz: View {
     let source:String
-    let terms:[String]
+    let facts:[String]
     let typed:Bool
     let next:()->Void
     @State private var choice=""
@@ -136,27 +136,32 @@ private struct Quiz: View {
     @State private var correct=false
     @State private var quote=false
     @State private var options:[String]=[]
-    static let weights: [String: Double] = {
-        guard let url = Bundle.main.url(forResource: "weights", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let values = try? JSONDecoder().decode([String:Double].self, from: data) else { return [:] }
-        return values
-    }()
-
-    func score(_ word: String) -> Double {
-        let lower = word.lowercased()
-        let keys = ["w:" + lower, "s:" + String(lower.suffix(2)), "l:" + String(min(word.count,12)),
-                    "d:" + (word.allSatisfy { $0.isNumber } ? "1" : "0"),
-                    "u:" + (word.first?.isUppercase == true ? "1" : "0")]
-        return keys.reduce(0) { $0 + (Self.weights[$1] ?? 0) }
+    func definition(_ text: String) -> [String]? {
+        for separator in [" — ", " – "] {
+            let parts = text.trimmingCharacters(in: CharacterSet(charactersIn: ".!?")).components(separatedBy: separator)
+            if parts.count == 2 && parts.allSatisfy({ !$0.isEmpty }) { return parts }
+        }
+        return nil
     }
-
-    var answer:String { Course.words(source).max { score($0) < score($1) } ?? "" }
+    var relation: (String, String)? {
+        let fact = source.trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
+        for (connector, start) in [(" состоит из ", "Из чего состоит"), (" зависит от ", "От чего зависит"), (" приводит к ", "К чему приводит"), (" используется для ", "Для чего используется")] {
+            if let range = fact.range(of: connector, options: .caseInsensitive), range.lowerBound != fact.startIndex, range.upperBound != fact.endIndex {
+                return (start + " " + String(fact[..<range.lowerBound]) + "?", String(fact[range.upperBound...]))
+            }
+        }
+        return nil
+    }
+    var answer: String { definition(source)?[1] ?? relation?.1 ?? source.trimmingCharacters(in: CharacterSet(charactersIn: ".!?")) }
+    var distractors: [String] {
+        var seen = Set([answer.lowercased()])
+        return Array(facts.compactMap { definition($0)?[1] }.filter { seen.insert($0.lowercased()).inserted }.prefix(2))
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("Восстанови слово").font(.subheadline)
-            Text(source.replacingOccurrences(of:answer,with:"_____",range:source.range(of:answer))).font(.title2.bold())
-            if typed { TextField("Ответ",text:$choice).textFieldStyle(.roundedBorder).disabled(correct) }
+            Text("Ответь по конспекту").font(.subheadline)
+            Text(definition(source).map { "Что такое " + $0[0] + "?" } ?? relation?.0 ?? "Какое утверждение подтверждает конспект?").font(.title2.bold())
+            if relation != nil || (definition(source) != nil && (typed || distractors.isEmpty)) { TextField("Ответ",text:$choice).textFieldStyle(.roundedBorder).disabled(correct) }
             else {
                 ForEach(options,id:\.self) { word in
                     Button { choice=word;feedback="" } label: {
@@ -175,8 +180,8 @@ private struct Quiz: View {
                 }
             }.buttonStyle(.borderedProminent).disabled(choice.isEmpty)
         }.panel().onAppear {
-            var seen=Set([answer.lowercased()])
-            options=(Array(terms.filter { seen.insert($0.lowercased()).inserted }.prefix(2))+[answer]).shuffled()
+            let alternatives = definition(source) == nil ? ["В конспекте сказано обратное: утверждение «" + answer + "» неверно."] : distractors
+            options = (alternatives + [answer]).shuffled()
         }
     }
 }
@@ -228,4 +233,3 @@ private struct ImportForm: View {
         }
     }
 }
-
